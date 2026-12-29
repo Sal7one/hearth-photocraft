@@ -1044,7 +1044,40 @@ pub fn catalog() -> &'static Arc<Catalog> {
 /// ([`FontDb::load_system_fonts`]). The same Catalog as [`catalog`] where the shared engine scans
 /// the installed fonts.
 pub fn installed_catalog() -> &'static Arc<Catalog> {
-    Catalog::global()
+    let catalog = Catalog::global();
+    // Android has no desktop font service. Include system and manufacturer fonts
+    // in the same catalog used by shaping, SVG and the font picker.
+    #[cfg(target_os = "android")]
+    {
+        static SCAN: std::sync::Once = std::sync::Once::new();
+        SCAN.call_once(|| {
+            for dir in ["/system/fonts", "/product/fonts"] {
+                add_directory(catalog, std::path::Path::new(dir), Source::System, &Limits::default());
+            }
+        });
+    }
+    catalog
+}
+
+/// Register an app's bundled or imported fonts before warming the shared text engine.
+/// Later imports can also be registered immediately with [`FontDb::register_font_data`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn add_font_dir(dir: std::path::PathBuf) {
+    let limits = Limits { max_file_bytes: 32 << 20, ..Limits::default() };
+    add_directory(installed_catalog(), &dir, Source::App, &limits);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn add_directory(catalog: &Catalog, dir: &std::path::Path, source: Source, limits: &Limits) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| craft::font_catalog::is_font_file(p) && p.is_file()).collect();
+    files.sort();
+    let existing: HashSet<_> = catalog.faces().iter().filter_map(|f| f.path.clone()).collect();
+    for path in files {
+        if !existing.contains(&path) {
+            let _ = catalog.add_file(&path, source, limits);
+        }
+    }
 }
 
 /// Starts the [`catalog`] for the desktop app, before its first window: the first scan on a
