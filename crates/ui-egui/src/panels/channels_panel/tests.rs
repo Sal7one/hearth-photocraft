@@ -243,11 +243,11 @@ fn channel_commands_follow_the_target() {
     fire(&mut app, &ctx, Duplicate);
     assert_eq!(alpha_names(&app), ["Ink", "Ink copy"]);
     fire(&mut app, &ctx, Delete);
-    assert_eq!(alpha_names(&app), ["Ink copy"], "the targeted channel is deleted");
+    assert_eq!(alpha_names(&app), ["Ink"], "the targeted channel, the copy, is deleted");
     app.run("channel.target", json!({"channel": {"color": 1}})).unwrap();
     assert!(!enabled(&app, Delete), "colour channels aren't deleted here");
     fire(&mut app, &ctx, Duplicate);
-    assert_eq!(alpha_names(&app), ["Ink copy", "Green copy"]);
+    assert_eq!(alpha_names(&app), ["Ink", "Green copy"]);
 
     // The gray composite is its one channel; the RGB composite has nothing to duplicate.
     assert!(!enabled(&app_with("rgb"), Duplicate));
@@ -301,6 +301,21 @@ fn channel_commands_follow_the_target() {
     let id = app.framework.dialogs.open_dialogs().pop().unwrap().id;
     crate::dialogs::testing::confirm(&mut app, id).unwrap();
     assert_eq!(alpha_names(&app).len(), 1, "OK in New Channel adds a channel");
+}
+
+#[test]
+fn bitmap_disables_new_channel_in_the_panel_menu_and_refuses_creation() {
+    let mut app = app_with("rgb");
+    let ctx = app.ctx().clone();
+    assert!(enabled(&app, ChannelsCommands::NewChannel));
+
+    app.run("file.new", json!({"width": 32, "height": 24, "mode": "bitmap", "depth": 1})).unwrap();
+    assert!(!enabled(&app, ChannelsCommands::NewChannel));
+    assert!(crate::menus::invoke(&mut app, &ctx, "channel.new", json!({})).is_err());
+    apply_footer(&mut app, &ctx, ChannelsFooterButton::New, &[], Mods::default());
+
+    assert!(!app.dialog_open());
+    assert!(alpha_names(&app).is_empty());
 }
 
 /// Merge Spot Channel prints the targeted spot channel into the image and removes it: a solid blue ink over the left
